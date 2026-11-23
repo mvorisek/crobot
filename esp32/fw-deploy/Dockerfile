@@ -1,8 +1,14 @@
-FROM docker.io/espressif/idf:v5.5.4
+#
+# BUILDKIT_PROGRESS=plain docker build .
+# docker run --rm -v .:/h $(docker images -aq | head -n 1) sh -c 'cd /usr/local/app/micropython/ports/esp32/build-ESP32_GENERIC && cp firmware.bin /h'
+#
+
+# v6.x not yet supported - https://github.com/micropython/micropython/pull/19725
+# TODO once supported
+FROM docker.io/espressif/idf:v5.5.2
 WORKDIR /usr/local/app
 
-RUN apt-get update && apt-get -y upgrade \
-    && apt-get -y install expect xxd
+RUN apt-get update && apt-get -y upgrade
 
 ENV IDF_PATH_FORCE=1
 
@@ -13,13 +19,66 @@ WORKDIR /usr/local/app/micropython
 RUN make -C mpy-cross
 WORKDIR /usr/local/app/micropython/ports/esp32
 RUN . /opt/esp/idf/export.sh && make submodules
+
+# assert IDF version matches the version used for official release/download
+RUN git diff -a --exit-code HEAD .
+
+######################
+# CUSTOM BUILD START #
+######################
+
+# disable Bluetooth to save DRAM
+# -170_796 B flash
+# -29_244 B IRAM
+# -15_272 B DRAM
+# https://github.com/orgs/micropython/discussions/19987#discussioncomment-19794068
+RUN sed "/boards\/sdkconfig.ble/d" -i boards/mpconfigboard_esp32_common.cmake \
+    && echo '#define MICROPY_PY_BLUETOOTH (0)' >> boards/ESP32_GENERIC/mpconfigboard.h
+
+# disable IPv6 support
+# -30_608 B flash
+# -0 B IRAM
+# -1584 B DRAM
+RUN echo 'CONFIG_LWIP_IPV6=n' >> boards/sdkconfig.base
+
+# disable mDNS
+# -33_596 B flash
+# -0 B IRAM
+# -1_968 B DRAM
+# -1 FreeRTOS task TODO verify
+RUN echo '#define MICROPY_HW_ENABLE_MDNS_QUERIES (0)' >> boards/ESP32_GENERIC/mpconfigboard.h \
+    && echo '#define MICROPY_HW_ENABLE_MDNS_RESPONDER (0)' >> boards/ESP32_GENERIC/mpconfigboard.h
+
+# allow listing ESP-IDF/FreeRTOS tasks
+# https://docs.micropython.org/en/v1.29.0/library/esp32.html#esp32.idf_task_info
+# +196 B flash
+# +1860 B IRAM
+# +408 B DRAM
+RUN echo 'CONFIG_FREERTOS_USE_TRACE_FACILITY=y' >> boards/sdkconfig.base \
+    && echo 'CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y' >> boards/sdkconfig.base \
+    && echo 'CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y' >> boards/sdkconfig.base
+
+# path Micropython to boot from cloud
+# +400 B flash
+# +0 B IRAM
+# +0 B DRAM
+COPY boot.py .
+RUN sed "/webrepl.start()/r boot.py" -i modules/inisetup.py
+
+# display patches
+RUN git diff -a HEAD .
+
+####################
+# CUSTOM BUILD END #
+####################
+
 RUN . /opt/esp/idf/export.sh && make BOARD=ESP32_GENERIC BOARD_VARIANT=""
 
 # never cache build since this line
 ADD "https://www.random.org/cgi-bin/randbyte?nbytes=64&format=h" skipcache
 
-COPY deploy.py .
+####################
+# CUSTOM RUN/DEBUG #
+####################
 
-RUN . /opt/esp/idf/export.sh && expect -c 'set timeout 60; spawn make qemu; expect ">>>"; send "print(\"hello\")\r"; expect ">>>"; \
-    set send_slow {1 .001}; send -s "import binascii\rexec(binascii.unhexlify(\"'"$(xxd -p -c1000000 deploy.py)"'\").decode(\"utf-8\"))\r"; expect ">>>"; \
-    set timeout 10; expect "__my_done__"'
+RUN . /opt/esp/idf/export.sh && make size

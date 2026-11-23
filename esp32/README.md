@@ -5,9 +5,8 @@ Linux: create venv + `pip install esptool` first. (TODO why, why not using apt?)
 Windows: download prebuilt exe from https://github.com/espressif/esptool/releases/tag/v5.6.0
 
 ```
-esptool.py --port /dev/ttyUSB0 erase-flash
-esptool.py write-flash 0x10000 /tmp/hello_world.bin
-esptool.py --port COM4 write-flash 0x1000 ESP32_GENERIC-20260824-v1.29.0.bin
+esptool.py write-flash --erase-all 0x10000 /tmp/hello_world.bin
+esptool.py --port COM4 write-flash --erase-all 0x1000 ESP32_GENERIC-20260824-v1.29.0.bin
 ```
 
 `ESP32-ETH01` needs `IO0` and `GNG` shorted for flashing.
