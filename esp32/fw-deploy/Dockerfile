@@ -30,7 +30,7 @@ RUN git diff -a --exit-code HEAD .
 # disable Bluetooth to save DRAM
 # -170_796 B flash
 # -29_244 B IRAM
-# -15_272 B DRAM
+# -15_272 B DRAM (-55_124 B measured, "idf.py size" does not count CONFIG_BTDM_RESERVE_DRAM memory segment)
 # https://github.com/orgs/micropython/discussions/19987#discussioncomment-19794068
 RUN sed "/boards\/sdkconfig.ble/d" -i boards/mpconfigboard_esp32_common.cmake \
     && echo '#define MICROPY_PY_BLUETOOTH (0)' >> boards/ESP32_GENERIC/mpconfigboard.h
