@@ -12,4 +12,4 @@ while not wlan.isconnected():
     time.sleep(0.2)
 print('first boot: Connected!')
 
-exec(requests.get('https://debug-957.rostiapp.cz/main.php?action=get_latest_script').text)
+exec(requests.get('https://esp32.rostiapp.cz/main.php?action=get_latest_script').text)
