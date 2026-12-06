@@ -1,0 +1,49 @@
+services:
+  traefik:
+    image: traefik:latest
+    restart: always
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web80.address=:80
+    ports:
+      - 80:80
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  web_zlaty_plech:
+    image: quay.io/podman/stable
+    privileged: true
+    restart: always
+    volumes:
+      - /srv/stack/zlaty-plech:/zlaty-plech
+    command:
+      - sh
+      - -c
+      - |
+        rm -rf /app && mkdir -p /app \
+        && mkdir -p /zlaty-plech/www-persistent-data  \
+        && podman run --rm -v /app:/h docker.io/library/alpine sh -c 'apk add git && cd /h && git clone https://ghp_cRnOVvBVl XXXXXXX_bez_mezer WEpXempu3geJ5BExX6iVb15RLdQ@github.com/git785624/web-cukrovi.git' \
+        && cd /app/web-cukrovi \
+        && podman build -t my-app . && podman run --rm -v /zlaty-plech/www-persistent-data:/var/www/html/data -e ZP_ADMIN_USER=admin_zlatyplech -e ZP_ADMIN_PASS=SilneProdukcniHeslo2026 -e ZP_TOKEN_SECRET=kryptograficky_nahodny_token_64_znaku_a982bc194d -p 80:80 my-app
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.web_zplech.loadbalancer.server.port=80
+      - traefik.http.routers.web_zplech.entrypoints=web80
+      - traefik.http.routers.web_zplech.rule=Host(`zlaty-plech.rostiapp.cz`)
+
+  web_esp:
+    restart: always
+    image: ghcr.io/mvorisek/image-php:latest
+    volumes:
+      - /srv/stack/esp32-dev:/esp32-dev
+    command:
+      - sh
+      - -c
+      - |
+        php -S 0.0.0.0:8080 -t /esp32-dev
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.web_b.loadbalancer.server.port=8080
+      - traefik.http.routers.web_b.entrypoints=web80
+      - traefik.http.routers.web_b.rule=Host(`debug-957.rostiapp.cz`) || Host(`esp32.rostiapp.cz`)
