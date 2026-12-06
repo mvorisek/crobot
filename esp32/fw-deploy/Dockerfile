@@ -1,84 +1,21 @@
-#
-# BUILDKIT_PROGRESS=plain docker build .
-# docker run --rm -v .:/h $(docker images -aq | head -n 1) sh -c 'cd /usr/local/app/micropython/ports/esp32/build-ESP32_GENERIC && cp firmware.bin /h'
-#
-
-# v6.x not yet supported - https://github.com/micropython/micropython/pull/19725
-# TODO once supported
-FROM docker.io/espressif/idf:v5.5.2
+FROM debian:stable-slim
 WORKDIR /usr/local/app
 
-RUN apt-get update && apt-get -y upgrade
+RUN apt-get update && apt-get -y upgrade \
+    && apt-get -y install curl python3-venv
 
-ENV IDF_PATH_FORCE=1
+RUN curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/main/install.sh | sh -s -- --version 1.0.0-rc2
 
-RUN git clone --branch v1.29.0 --depth 1 https://github.com/micropython/micropython.git
-WORKDIR /usr/local/app/micropython
+RUN python3 -m venv .venv
+RUN . .venv/bin/activate && pip install mpremote
 
-# https://github.com/micropython/micropython/blob/v1.29.0/ports/esp32/README.md#building-the-firmware
-RUN make -C mpy-cross
-WORKDIR /usr/local/app/micropython/ports/esp32
-RUN . /opt/esp/idf/export.sh && make submodules
-
-# assert IDF version matches the version used for official release/download
-RUN git diff -a --exit-code HEAD .
-
-######################
-# CUSTOM BUILD START #
-######################
-
-# disable Bluetooth to save DRAM
-# -170_796 B flash
-# -29_244 B IRAM
-# -15_272 B DRAM (-55_124 B measured, "idf.py size" does not count CONFIG_BTDM_RESERVE_DRAM memory segment)
-# https://github.com/orgs/micropython/discussions/19987#discussioncomment-19794068
-RUN sed "/boards\/sdkconfig.ble/d" -i boards/mpconfigboard_esp32_common.cmake \
-    && echo '#define MICROPY_PY_BLUETOOTH (0)' >> boards/ESP32_GENERIC/mpconfigboard.h
-
-# disable IPv6 support
-# -30_608 B flash
-# -0 B IRAM
-# -1584 B DRAM
-RUN echo 'CONFIG_LWIP_IPV6=n' >> boards/sdkconfig.base
-
-# disable mDNS
-# -33_596 B flash
-# -0 B IRAM
-# -1_968 B DRAM
-# -1 FreeRTOS task TODO verify
-RUN echo '#define MICROPY_HW_ENABLE_MDNS_QUERIES (0)' >> boards/ESP32_GENERIC/mpconfigboard.h \
-    && echo '#define MICROPY_HW_ENABLE_MDNS_RESPONDER (0)' >> boards/ESP32_GENERIC/mpconfigboard.h
-
-# allow listing ESP-IDF/FreeRTOS tasks
-# https://docs.micropython.org/en/v1.29.0/library/esp32.html#esp32.idf_task_info
-# +196 B flash
-# +1860 B IRAM
-# +408 B DRAM
-RUN echo 'CONFIG_FREERTOS_USE_TRACE_FACILITY=y' >> boards/sdkconfig.base \
-    && echo 'CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y' >> boards/sdkconfig.base \
-    && echo 'CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y' >> boards/sdkconfig.base
-
-# path Micropython to boot from cloud
-# +400 B flash
-# +0 B IRAM
-# +0 B DRAM
-COPY boot.py .
-RUN sed "/webrepl.start()/r boot.py" -i modules/inisetup.py
-
-# display patches
-RUN git diff -a HEAD .
-
-####################
-# CUSTOM BUILD END #
-####################
-
-RUN . /opt/esp/idf/export.sh && make BOARD=ESP32_GENERIC BOARD_VARIANT=""
+RUN curl -fsSL -o fw-micropython-esp32s3.bin https://micropython.org/resources/firmware/ESP32_GENERIC_S3-20260824-v1.29.0.bin
 
 # never cache build since this line
 ADD "https://www.random.org/cgi-bin/randbyte?nbytes=64&format=h" skipcache
 
-####################
-# CUSTOM RUN/DEBUG #
-####################
+COPY deploy.py .
 
-RUN . /opt/esp/idf/export.sh && make size
+RUN ~/.local/bin/esp-emu --chip esp32s3 --firmware fw-micropython-esp32s3.bin --uart-tcp 127.0.0.1:5555 --timeout 5s \
+        --inject-on '>>> ' --inject 'print("hello")\n' --exit-on '__my_done__' & \
+    . .venv/bin/activate && sleep 1 && mpremote connect socket://127.0.0.1:5555 + run deploy.py
