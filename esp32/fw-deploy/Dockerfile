@@ -18,7 +18,7 @@ ADD "https://www.random.org/cgi-bin/randbyte?nbytes=64&format=h" skipcache
 
 COPY deploy.py .
 
-RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin --uart-tcp 127.0.0.1:5555 --timeout 1800s \
+RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin --uart-tcp 127.0.0.1:5555 --timeout 36300s \
         --inject-on '>>> ' --inject 'print("helloX")\n' --exit-on '__my_done__' & \
     socat -R /dev/stdout TCP-LISTEN:5556 TCP:127.0.0.1:5555 & \
-    . .venv/bin/activate && sleep 2 && mpremote connect socket://127.0.0.1:5556 + exec 'print("helloY")' + run --no-follow deploy.py + sleep 10
+    . .venv/bin/activate && sleep 2 && mpremote connect socket://127.0.0.1:5556 + exec 'print("helloY")' + run --no-follow deploy.py + sleep 36000
