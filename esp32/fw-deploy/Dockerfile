@@ -9,7 +9,9 @@ RUN curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/main/ins
 RUN python3 -m venv .venv
 RUN . .venv/bin/activate && pip install mpremote
 
-RUN curl -fsSL -o fw-micropython-esp32.bin https://micropython.org/resources/firmware/ESP32_GENERIC-20260824-v1.29.0.bin
+RUN curl -fsSL -o fw-micropython-esp32.bin https://micropython.org/resources/firmware/ESP32_GENERIC-20260824-v1.29.0.bin \
+    # https://github.com/espressif/esp-emulator/issues/97#issuecomment-7455511770
+    && head -c 4096 /dev/zero | tr '\0' '\377' | cat - fw-micropython-esp32.bin > tmp.bin && mv tmp.bin fw-micropython-esp32.bin
 
 # never cache build since this line
 ADD "https://www.random.org/cgi-bin/randbyte?nbytes=64&format=h" skipcache
