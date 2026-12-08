@@ -2,7 +2,7 @@ FROM debian:stable-slim
 WORKDIR /usr/local/app
 
 RUN apt-get update && apt-get -y upgrade \
-    && apt-get -y install curl python3-venv
+    && apt-get -y install curl python3-venv socat
 
 RUN curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/main/install.sh | sh -s -- --version 1.4.0
 
@@ -18,6 +18,7 @@ ADD "https://www.random.org/cgi-bin/randbyte?nbytes=64&format=h" skipcache
 
 COPY deploy.py .
 
-RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin --uart-tcp 127.0.0.1:5555 --timeout 8s \
-        --inject-on '>>> ' --inject 'print("hello")\n' --exit-on '__my_done__' & \
-    . .venv/bin/activate && sleep 1 && mpremote connect socket://127.0.0.1:5555 + run deploy.py
+RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin --uart-tcp 127.0.0.1:5555 --timeout 1800s \
+        --inject-on '>>> ' --inject 'print("helloX")\n' --exit-on '__my_done__' & \
+    socat -R /dev/stdout TCP-LISTEN:5556 TCP:127.0.0.1:5555 & \
+    . .venv/bin/activate && sleep 2 && mpremote connect socket://127.0.0.1:5556 + exec 'print("helloY")' + run --no-follow deploy.py + sleep 10
