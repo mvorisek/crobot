@@ -50,6 +50,7 @@ import esp32
 import io
 import sys
 import gc
+import micropython
 
 class Debug:
     def __init__(self):
@@ -96,6 +97,7 @@ class Debug:
 
         print(f"# idf_alloc: {data["idfAlloc"]}, idf_free: {data["idfFree"]}, idf_free_largest_block: {data["idfFreeLargestBlock"]}, idf_free_alltime_min: {data["idfFreeAlltimeMin"]}")
         print(f"# gc_alloc: {data["gcAlloc"]}, gc_free: {data["gcFree"]}")
+        # micropython.mem_info()
 
 d = Debug()
 
@@ -265,7 +267,7 @@ def request(
             l = s.readline()
             if not l or l == b"\r\n":
                 break
-            print(l)
+            #print(l)
             lowerl = l.lower()
             if lowerl.startswith(b"transfer-encoding:"):
                 if b"chunked" in l:
