@@ -53,6 +53,14 @@ RUN echo 'CONFIG_FREERTOS_USE_TRACE_FACILITY=y' >> boards/sdkconfig.base \
     && echo 'CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y' >> boards/sdkconfig.base \
     && echo 'CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y' >> boards/sdkconfig.base
 
+# enable C asserts
+RUN sed -E "s/(CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=)y/\1n/" -i boards/sdkconfig.base
+
+# DEBUG malloc 1/2
+COPY malloc_wrap.patch .
+RUN git apply malloc_wrap.patch
+COPY malloc_wrap_noop.c malloc_wrap.c
+
 # path Micropython to boot from cloud
 # +400 B flash
 # +0 B IRAM
@@ -69,6 +77,11 @@ RUN git diff -a HEAD .
 
 RUN . /opt/esp/idf/export.sh && make BOARD=ESP32_GENERIC BOARD_VARIANT=""
 
+# DEBUG malloc 2/2
+COPY malloc_wrap.c .
+RUN touch malloc_wrap.c
+RUN . /opt/esp/idf/export.sh && make BOARD=ESP32_GENERIC BOARD_VARIANT=""
+
 # never cache build since this line
 #ADD "https://www.random.org/cgi-bin/randbyte?nbytes=64&format=h" skipcache
 
@@ -76,7 +89,7 @@ RUN . /opt/esp/idf/export.sh && make BOARD=ESP32_GENERIC BOARD_VARIANT=""
 # CUSTOM RUN/DEBUG #
 ####################
 
-RUN . /opt/esp/idf/export.sh && make size
+#RUN . /opt/esp/idf/export.sh && make size
 
 
 
@@ -84,23 +97,26 @@ FROM debian:stable-slim
 WORKDIR /usr/local/app
 
 RUN apt-get update && apt-get -y upgrade \
-    && apt-get -y install curl python3-venv socat
+    && apt-get -y install curl python3-venv socat mbuffer
 
 RUN curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/main/install.sh | sh -s -- --version 1.4.0
 
 RUN python3 -m venv .venv
 RUN . .venv/bin/activate && pip install mpremote
 
-COPY --from=build-fw /usr/local/app/micropython/ports/esp32/build-ESP32_GENERIC/firmware.bin ./fw-micropython-esp32.bin
+COPY --from=build-fw /usr/local/app/micropython/ports/esp32/build-ESP32_GENERIC/firmware.bin fw-micropython-esp32.bin
 # https://github.com/espressif/esp-emulator/issues/97#issuecomment-7455511770
 RUN head -c 4096 /dev/zero | tr '\0' '\377' | cat - fw-micropython-esp32.bin > tmp.bin && mv tmp.bin fw-micropython-esp32.bin
+COPY --from=build-fw /usr/local/app/micropython/ports/esp32/build-ESP32_GENERIC/micropython.elf fw-micropython-esp32.elf
+COPY --from=build-fw /opt/esp/tools/xtensa-esp-elf/esp-*/xtensa-esp-elf/bin/xtensa-esp-elf-addr2line /usr/local/bin
+
+COPY decode_backtrace.py .
+COPY deploy.py .
 
 # never cache build since this line
 ADD "https://www.random.org/cgi-bin/randbyte?nbytes=64&format=h" skipcache
 
-COPY deploy.py .
-
 RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin --uart-tcp 127.0.0.1:5555 --timeout 36300s \
         --inject-on '>>> ' --inject 'print("helloX")\n' --exit-on '__my_done__' & \
-    socat -R /dev/stdout TCP-LISTEN:5556 TCP:127.0.0.1:5555 & \
+    socat -R /dev/stdout TCP-LISTEN:5556 TCP:127.0.0.1:5555 | mbuffer -q -s 128 -m 64M | (python3 decode_backtrace.py fw-micropython-esp32.elf; kill -- -$$) & \
     . .venv/bin/activate && sleep 2 && mpremote connect socket://127.0.0.1:5556 + exec 'print("helloY")' + run --no-follow deploy.py + sleep 36000
