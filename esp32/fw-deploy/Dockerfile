@@ -91,9 +91,11 @@ RUN curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/main/ins
 RUN python3 -m venv .venv
 RUN . .venv/bin/activate && pip install mpremote
 
-COPY --from=build-fw /usr/local/app/micropython/ports/esp32/build-ESP32_GENERIC/firmware.bin ./fw-micropython-esp32.bin
+COPY --from=build-fw /usr/local/app/micropython/ports/esp32/build-ESP32_GENERIC/firmware.bin fw-micropython-esp32.bin
 # https://github.com/espressif/esp-emulator/issues/97#issuecomment-7455511770
 RUN head -c 4096 /dev/zero | tr '\0' '\377' | cat - fw-micropython-esp32.bin > tmp.bin && mv tmp.bin fw-micropython-esp32.bin
+COPY --from=build-fw /usr/local/app/micropython/ports/esp32/build-ESP32_GENERIC/micropython.elf fw-micropython-esp32.elf
+COPY --from=build-fw /opt/esp/tools/xtensa-esp-elf/esp-*/xtensa-esp-elf/bin/xtensa-esp-elf-addr2line /usr/local/bin
 
 # never cache build since this line
 ADD "https://www.random.org/cgi-bin/randbyte?nbytes=64&format=h" skipcache
