@@ -1,0 +1,29 @@
+diff --git a/ports/esp32/esp32_common.cmake b/ports/esp32/esp32_common.cmake
+index 058e128..3a28e89 100644
+--- a/ports/esp32/esp32_common.cmake
++++ b/ports/esp32/esp32_common.cmake
+@@ -139,6 +139,7 @@ list(APPEND MICROPY_SOURCE_PORT
+     mpnimbleport.c
+     modsocket.c
+     lwip_patch.c
++    malloc_wrap.c
+     modesp.c
+     esp32_nvs.c
+     esp32_partition.c
+@@ -344,6 +345,16 @@ target_link_options(${MICROPY_TARGET} PUBLIC
+   -Wl,--undefined=esp_panic_handler
+   -Wl,--wrap=esp_panic_handler
+   -Wl,--wrap=esp_efuse_rtc_calib_get_ver
++
++  -Wl,--undefined=malloc
++  -Wl,--wrap=malloc
++  -Wl,--wrap=free
++  -Wl,--wrap=calloc
++  -Wl,--wrap=realloc
++  -Wl,--wrap=_malloc_r
++  -Wl,--wrap=_free_r
++  -Wl,--wrap=_calloc_r
++  -Wl,--wrap=_realloc_r
+ )
+ 
+ # Collect all of the include directories and compile definitions for the IDF components,
