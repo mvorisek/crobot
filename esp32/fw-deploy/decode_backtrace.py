@@ -10,12 +10,14 @@ import sys
 import re
 import subprocess
 
+HEX_REGEX = re.compile(r"0x[0-9a-fA-F]++")
+MALLOC_LINE_REGEX = re.compile(rf"\[(malloc|free|calloc|realloc)\] [^\n]+ (\d+) bytes \(ptr ({HEX_REGEX.pattern})\)")
+BACKTRACE_ITEM_REGEX = re.compile(rf"({HEX_REGEX.pattern}):(?:{HEX_REGEX.pattern})")
+BACKTRACE_LINE_REGEX = re.compile(rf"Backtrace:(?: (?:{BACKTRACE_ITEM_REGEX.pattern})+)+")
+
 ADDR2LINE = "xtensa-esp-elf-addr2line"
 ELF_PATH = sys.argv[1]
 ADDR2LINE_CACHE = {}
-HEX_REGEX = re.compile(r"0x[0-9a-fA-F]++")
-BACKTRACE_ITEM_REGEX = re.compile(rf"({HEX_REGEX.pattern}):(?:{HEX_REGEX.pattern})")
-BACKTRACE_LINE_REGEX = re.compile(rf"Backtrace:(?: (?:{BACKTRACE_ITEM_REGEX.pattern})+)+")
 
 def decodePcAddress(address: int) -> str:
     if address not in ADDR2LINE_CACHE:
@@ -32,16 +34,28 @@ def decodePcAddress(address: int) -> str:
     return ADDR2LINE_CACHE[address]
 
 def main() -> None:
+    prevMallocLine = False
     for line in sys.stdin:
-        if "Backtrace: " not in line:
-            sys.stdout.write(line)
+        if MALLOC_LINE_REGEX.fullmatch(line.strip()):
+            assert(prevMallocLine == False), "unexpected malloc line"
+            prevMallocLine = line.strip()
+        elif prevMallocLine != False:
+            # https://github.com/espressif/esp-idf/blob/v5.5.6/components/esp_system/port/arch/xtensa/debug_helpers.c#L71
+            if line.strip() == "":
+                pass
+            elif "Backtrace: " in line:
+                print(prevMallocLine)
+                prevMallocLine = False
+                print("Backtrace:")
+                assert(BACKTRACE_LINE_REGEX.fullmatch(line.strip())), "unexpected backtrace format"
+                pcAddresses = [int(v, 16) for v in BACKTRACE_ITEM_REGEX.findall(line)]
+                for pcAddress in pcAddresses:
+                    decoded = decodePcAddress(pcAddress)
+                    print(f"    {hex(pcAddress)} -> {decoded}")
+            else:
+                assert(False), "backtrace line expected"
         else:
-            print("Backtrace:")
-            assert(BACKTRACE_LINE_REGEX.fullmatch(line.strip()))
-            pcAddresses = [int(v, 16) for v in BACKTRACE_ITEM_REGEX.findall(line)]
-            for pcAddress in pcAddresses:
-                decoded = decodePcAddress(pcAddress)
-                print(f"    {hex(pcAddress)} -> {decoded}")
+            sys.stdout.write(line)
         sys.stdout.flush()
 
 if __name__ == "__main__":
