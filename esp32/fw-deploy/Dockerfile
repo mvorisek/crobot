@@ -110,5 +110,5 @@ ADD "https://www.random.org/cgi-bin/randbyte?nbytes=64&format=h" skipcache
 
 RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin --uart-tcp 127.0.0.1:5555 --timeout 36300s \
         --inject-on '>>> ' --inject 'print("helloX")\n' --exit-on '__my_done__' & \
-    socat -R /dev/stdout TCP-LISTEN:5556 TCP:127.0.0.1:5555 | mbuffer -q -m 64M | python3 decode_backtrace.py fw-micropython-esp32.elf & \
+    socat -R /dev/stdout TCP-LISTEN:5556,sndbuf=1048576 TCP:127.0.0.1:5555,rcvbuf=1048576 | mbuffer -q -m 64M | python3 decode_backtrace.py fw-micropython-esp32.elf & \
     . .venv/bin/activate && sleep 2 && mpremote connect socket://127.0.0.1:5556 + exec 'print("helloY")' + run --no-follow deploy.py + sleep 36000
