@@ -24,6 +24,9 @@ MALLOC_LINE_REGEX = re.compile(
 BACKTRACE_ITEM_REGEX = re.compile(rf"({HEX_REGEX.pattern}):(?:{HEX_REGEX.pattern})")
 BACKTRACE_LINE_REGEX = re.compile(rf"Backtrace:(?: (?:{BACKTRACE_ITEM_REGEX.pattern})+)+")
 
+PATH_SOURCE_ESPIDF_REGEX = re.compile(r"(?<= at )/opt/esp/idf/(.*?):(?=\d)")
+PATH_SOURCE_MICROPYTHON_REGEX = re.compile(r"(?<= at )/usr/local/app/micropython/(.*?):(?=\d)")
+
 ADDR2LINE_PROC = None
 ADDR2LINE_CACHE = {}
 
@@ -54,7 +57,12 @@ def decodePcAddress(address: int) -> str:
             line = proc.stdout.readline()
             parts = [v.strip() for v in line.split(":", 1)]
             assert(parts[0] == hex(address)), f"\"{parts[0]}\" != \"{hex(address)}\""
-            ADDR2LINE_CACHE[address] = parts[1]
+            decoded = parts[1]
+
+            decoded = PATH_SOURCE_ESPIDF_REGEX.sub(lambda m: "esp-idf/" + m.group(1) + "#L", decoded)
+            decoded = PATH_SOURCE_MICROPYTHON_REGEX.sub(lambda m: "micropython/" + m.group(1) + "#L", decoded)
+
+            ADDR2LINE_CACHE[address] = decoded
         except Exception as e:
             ADDR2LINE_CACHE[address] = f"[decode error: {type(e).__name__}: {e}]"
     return ADDR2LINE_CACHE[address]
