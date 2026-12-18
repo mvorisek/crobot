@@ -65,8 +65,9 @@ COPY malloc_wrap_noop.c malloc_wrap.c
 # +400 B flash
 # +0 B IRAM
 # +0 B DRAM
-#COPY boot.py .
-#RUN sed "/webrepl.start()/r boot.py" -i modules/inisetup.py
+COPY boot.py .
+RUN sed "/webrepl.start()/r boot.py" -i modules/inisetup.py
+COPY deploy.py modules
 
 # display patches
 RUN git diff -a HEAD .
@@ -111,12 +112,9 @@ COPY --from=build-fw /usr/local/app/micropython/ports/esp32/build-ESP32_GENERIC/
 COPY --from=build-fw /opt/esp/tools/xtensa-esp-elf/esp-*/xtensa-esp-elf/bin/xtensa-esp-elf-addr2line /usr/local/bin
 
 COPY decode_backtrace.py .
-COPY deploy.py .
 
 # never cache build since this line
 ADD "https://www.random.org/cgi-bin/randbyte?nbytes=64&format=h" skipcache
 
-RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin --uart-tcp 127.0.0.1:5555 --timeout 36300s \
-        --inject-on '>>> ' --inject 'print("helloX")\n' --exit-on '__my_done__' & \
-    socat -R /dev/stdout TCP-LISTEN:5556 TCP:127.0.0.1:5555 | mbuffer -q -s 128 -m 64M | (python3 decode_backtrace.py fw-micropython-esp32.elf; kill -- -$$) & \
-    . .venv/bin/activate && sleep 2 && mpremote connect socket://127.0.0.1:5556 + exec 'print("helloY")' + run --no-follow deploy.py + sleep 36000
+RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin --timeout 36300s \
+        --inject-on '>>> ' --inject 'print("helloX")\n' --exit-on '__my_done__' | mbuffer -q -s 128 -m 64M | (python3 decode_backtrace.py fw-micropython-esp32.elf; kill -- -$$)
