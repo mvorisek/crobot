@@ -57,9 +57,9 @@ RUN echo 'CONFIG_FREERTOS_USE_TRACE_FACILITY=y' >> boards/sdkconfig.base \
 RUN sed -E "s/(CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=)y/\1n/" -i boards/sdkconfig.base
 
 # DEBUG malloc 1/2
-COPY malloc_wrap.patch .
-RUN git apply malloc_wrap.patch
-COPY malloc_wrap_noop.c malloc_wrap.c
+COPY dwrap.patch .
+RUN git apply dwrap.patch
+COPY dwrap_wrap_noop.c dwrap_wrap.c
 
 # path Micropython to boot from cloud
 # +400 B flash
@@ -78,8 +78,8 @@ RUN git diff -a HEAD .
 RUN . /opt/esp/idf/export.sh && make BOARD=ESP32_GENERIC BOARD_VARIANT=""
 
 # DEBUG malloc 2/2
-COPY malloc_wrap.c .
-RUN touch malloc_wrap.c
+COPY dwrap_wrap.c .
+RUN touch dwrap_wrap.c
 RUN . /opt/esp/idf/export.sh && make BOARD=ESP32_GENERIC BOARD_VARIANT=""
 
 # never cache build since this line

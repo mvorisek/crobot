@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "esp_attr.h"
 #include "esp_debug_helpers.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_sys.h"
@@ -17,6 +18,12 @@ extern void *__real_malloc(size_t size);
 extern void  __real_free(void *ptr);
 extern void *__real_calloc(size_t num, size_t size);
 extern void *__real_realloc(void *ptr, size_t size);
+
+extern void *__real_heap_caps_malloc_base(size_t size, uint32_t caps);
+extern void __real_heap_caps_free(void *p);
+extern void *__real_heap_caps_calloc_base(size_t num, size_t size, uint32_t caps);
+extern void *__real_heap_caps_realloc_base(void *ptr, size_t size, uint32_t caps);
+extern void *__real_heap_caps_aligned_alloc_base(size_t alignment, size_t size, uint32_t caps);
 
 extern void *__real_gc_alloc(size_t size, unsigned int flags);
 extern void  __real_gc_free(void *ptr);
@@ -174,7 +181,7 @@ static void malloc_nonrecursive_exit(malloc_slot_t *slot) {
     malloc_print_finished_slots();
 }
 
-static void __attribute__((noinline)) malloc_print_backtrace(void) {
+NOINLINE_ATTR static void malloc_print_backtrace(void) {
     esp_backtrace_print(MALLOC_BACKTRACE_MAX_DEPTH);
 }
 
@@ -206,7 +213,7 @@ static char21_t _uint64_to_char(uint64_t v) {
 
 #define uint64_to_char(v) (_uint64_to_char(v).data)
 
-void *__wrap_malloc(size_t size) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_malloc(size_t size) {
     uint64_t malloc_num = 1;
     malloc_slot_t *slot = malloc_nonrecursive_enter(&malloc_num);
     if (slot == NULL) {
@@ -229,7 +236,7 @@ void *__wrap_malloc(size_t size) {
     return ptr;
 }
 
-void __wrap_free(void *ptr) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void __wrap_free(void *ptr) {
     if (!ptr) {
         return;
     }
@@ -252,7 +259,7 @@ void __wrap_free(void *ptr) {
     malloc_nonrecursive_exit(slot);
 }
 
-void *__wrap_calloc(size_t num, size_t size) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_calloc(size_t num, size_t size) {
     uint64_t malloc_num = 1;
     malloc_slot_t *slot = malloc_nonrecursive_enter(&malloc_num);
     if (slot == NULL) {
@@ -275,7 +282,7 @@ void *__wrap_calloc(size_t num, size_t size) {
     return ptr;
 }
 
-void *__wrap_realloc(void *ptr, size_t size) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_realloc(void *ptr, size_t size) {
     uint64_t malloc_num = 1;
     malloc_slot_t *slot = malloc_nonrecursive_enter(&malloc_num);
     if (slot == NULL) {
@@ -306,39 +313,59 @@ void *__wrap_realloc(void *ptr, size_t size) {
 }
 
 // https://github.com/espressif/esp-idf/blob/v6.0.3/components/esp_libc/src/heap.c#L55-L73
-void *__wrap__malloc_r(struct _reent *r, size_t size) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap__malloc_r(struct _reent *r, size_t size) {
     (void) r;
     return __wrap_malloc(size);
 }
 
-void __wrap__free_r(struct _reent *r, void *ptr) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void __wrap__free_r(struct _reent *r, void *ptr) {
     (void) r;
     __wrap_free(ptr);
 }
 
-void *__wrap__calloc_r(struct _reent *r, size_t num, size_t size) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap__calloc_r(struct _reent *r, size_t num, size_t size) {
     (void) r;
     return __wrap_calloc(num, size);
 }
 
-void *__wrap__realloc_r(struct _reent *r, void *ptr, size_t size) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap__realloc_r(struct _reent *r, void *ptr, size_t size) {
     (void) r;
     return __wrap_realloc(ptr, size);
 }
 
-void *__wrap_gc_alloc(size_t size, unsigned int flags) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_heap_caps_malloc_base(size_t size, uint32_t caps) {
+    return __real_heap_caps_malloc_base(size, caps);
+}
+
+HEAP_IRAM_ATTR NOINLINE_ATTR void __wrap_heap_caps_free(void *p) {
+    __real_heap_caps_free(p);
+}
+
+HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_heap_caps_calloc_base(size_t num, size_t size, uint32_t caps) {
+    return __real_heap_caps_calloc_base(num, size, caps);
+}
+
+HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_heap_caps_realloc_base(void *ptr, size_t size, uint32_t caps) {
+    return __real_heap_caps_realloc_base(ptr, size, caps);
+}
+
+HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_heap_caps_aligned_alloc_base(size_t alignment, size_t size, uint32_t caps)  {
+    return __real_heap_caps_aligned_alloc_base(alignment, size, caps);
+}
+
+HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_gc_alloc(size_t size, unsigned int flags) {
     return __real_gc_alloc(size, flags);
 }
 
-void __wrap_gc_free(void *ptr) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void __wrap_gc_free(void *ptr) {
     __real_gc_free(ptr);
 }
 
-void *__wrap_gc_realloc(void *ptr, size_t size, bool allow_move) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_gc_realloc(void *ptr, size_t size, bool allow_move) {
     return __real_gc_realloc(ptr, size, allow_move);
 }
 
-void __wrap_gc_collect(void) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void __wrap_gc_collect(void) {
     __real_gc_collect();
 }
 
@@ -383,11 +410,11 @@ int malloc_wrap_print(const char *fmt, va_list *args, size_t len) {
 
 // used by every ESP-IDF output
 // https://github.com/espressif/esp-idf/blob/v6.0.3/components/esp_rom/patches/esp_rom_print.c#L293
-int __wrap_esp_rom_vprintf(const char *fmt, va_list args) {
+HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_esp_rom_vprintf(const char *fmt, va_list args) {
     return malloc_wrap_print(fmt, &args, 0);
 }
 
-int __wrap_esp_rom_printf(const char *fmt, ...) {
+HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_esp_rom_printf(const char *fmt, ...) {
     va_list args;
     va_start(args, fmt);
     int written = malloc_wrap_print(fmt, &args, 0);
@@ -399,7 +426,7 @@ int __wrap_esp_rom_printf(const char *fmt, ...) {
 // used by every MicroPython output
 // https://github.com/micropython/micropython/blob/v1.29.0/ports/esp32/mphalport.c#L151
 // wrap uart_stdout_tx_strn() only to keep mp_os_dupterm_tx_strn() behaviour unchanged
-int __wrap_uart_stdout_tx_strn(const char *str, size_t len) {
+HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_uart_stdout_tx_strn(const char *str, size_t len) {
     return len == 0
         ? 0
         : malloc_wrap_print(str, NULL, len);

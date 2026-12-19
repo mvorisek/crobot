@@ -6,11 +6,11 @@ index 058e128..3a28e89 100644
      mpnimbleport.c
      modsocket.c
      lwip_patch.c
-+    malloc_wrap.c
++    dwrap_wrap.c
      modesp.c
      esp32_nvs.c
      esp32_partition.c
-@@ -344,6 +345,40 @@ target_link_options(${MICROPY_TARGET} PUBLIC
+@@ -344,6 +345,51 @@ target_link_options(${MICROPY_TARGET} PUBLIC
    -Wl,--undefined=esp_panic_handler
    -Wl,--wrap=esp_panic_handler
    -Wl,--wrap=esp_efuse_rtc_calib_get_ver
@@ -32,6 +32,17 @@ index 058e128..3a28e89 100644
 +  -Wl,--wrap=_calloc_r
 +  -Wl,--undefined=_realloc_r
 +  -Wl,--wrap=_realloc_r
++
++  -Wl,--undefined=heap_caps_malloc_base
++  -Wl,--wrap=heap_caps_malloc_base
++  -Wl,--undefined=heap_caps_free
++  -Wl,--wrap=heap_caps_free
++  -Wl,--undefined=heap_caps_calloc_base
++  -Wl,--wrap=heap_caps_calloc_base
++  -Wl,--undefined=heap_caps_realloc_base
++  -Wl,--wrap=heap_caps_realloc_base
++  -Wl,--undefined=heap_caps_aligned_alloc_base
++  -Wl,--wrap=heap_caps_aligned_alloc_base
 +
 +  -Wl,--undefined=gc_alloc
 +  -Wl,--wrap=gc_alloc
