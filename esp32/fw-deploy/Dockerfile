@@ -49,9 +49,9 @@ RUN echo '#define MICROPY_HW_ENABLE_MDNS_QUERIES (0)' >> boards/ESP32_GENERIC/mp
 # +196 B flash
 # +1860 B IRAM
 # +408 B DRAM
-RUN echo 'CONFIG_FREERTOS_USE_TRACE_FACILITY=y' >> boards/sdkconfig.base \
-    && echo 'CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y' >> boards/sdkconfig.base \
-    && echo 'CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y' >> boards/sdkconfig.base
+#RUN echo 'CONFIG_FREERTOS_USE_TRACE_FACILITY=y' >> boards/sdkconfig.base \
+#    && echo 'CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y' >> boards/sdkconfig.base \
+#    && echo 'CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y' >> boards/sdkconfig.base
 
 # enable C asserts
 RUN sed -E "s/(CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=)y/\1n/" -i boards/sdkconfig.base
@@ -64,6 +64,9 @@ COPY dwrap_raw_print.c .
 COPY dwrap_backtrace.h .
 COPY dwrap_backtrace.c .
 COPY dwrap_wrap_noop.c dwrap_wrap.c
+
+# TODO decide if this is wanted, probably storing the log in memory might be better
+RUN echo 'CONFIG_ESP_IPC_TASK_STACK_SIZE=1792' >> boards/sdkconfig.base
 
 # path Micropython to boot from cloud
 # +400 B flash
@@ -101,9 +104,9 @@ FROM debian:stable-slim
 WORKDIR /usr/local/app
 
 RUN apt-get update && apt-get -y upgrade \
-    && apt-get -y install curl python3-venv socat mbuffer
+    && apt-get -y install curl python3-venv socat
 
-RUN curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/main/install.sh | sh -s -- --version 1.4.0
+RUN curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/main/install.sh | sh -s -- --version 1.7.0
 
 RUN python3 -m venv .venv
 RUN . .venv/bin/activate && pip install mpremote
@@ -122,5 +125,5 @@ ADD "https://www.random.org/cgi-bin/randbyte?nbytes=64&format=h" skipcache
 
 RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin --uart-tcp 127.0.0.1:5555 --timeout 36300s \
         --inject-on '>>> ' --inject 'print("helloX")\n' --exit-on '__my_done__' & \
-    socat -R /dev/stdout TCP-LISTEN:5556 TCP:127.0.0.1:5555 | mbuffer -q -s 128 -m 64M | (python3 decode_backtrace.py fw-micropython-esp32.elf; kill -- -$$) & \
+    socat -R /dev/stdout TCP-LISTEN:5556 TCP:127.0.0.1:5555 | (python3 decode_backtrace.py fw-micropython-esp32.elf; kill -- -$$) & \
     . .venv/bin/activate && sleep 2 && mpremote connect socket://127.0.0.1:5556 + exec 'print("helloY")' + run --no-follow deploy.py + sleep 36000

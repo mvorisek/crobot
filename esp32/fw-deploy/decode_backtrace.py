@@ -6,107 +6,193 @@ Usage:
   cat serial.log | python3 decode_backtrace.py firmware.elf
 """
 
-import sys
+import binascii
 import re
 import subprocess
+import sys
+import threading
+import traceback
+import queue
+
+from collections import deque
+from collections.abc import Iterator
+from typing import Final
 
 # https://github.com/espressif/binutils-gdb/blob/esp-gdb-v17.1_20260402/binutils/addr2line.c
 ADDR2LINE = "xtensa-esp-elf-addr2line"
 ELF_PATH = sys.argv[1]
 
-HEX_WITHOUT_0X_REGEX = re.compile(r"[0-9a-fA-F]++")
-HEX_REGEX = re.compile(rf"0x{HEX_WITHOUT_0X_REGEX.pattern}")
-MALLOC_LINE_REGEX = re.compile(
-    r"\[(malloc|free|calloc|realloc)\]"
-    r" (alloc|free|realloc|error):"
-    r" (\d+)(?: -> (\d+))? bytes(?: requested)?"
-    rf" \((?:ptr ({HEX_REGEX.pattern})(?: -> ({HEX_REGEX.pattern}))?, )?#(\d+)\)"
-)
-BACKTRACE_ITEM_REGEX = re.compile(rf"({HEX_WITHOUT_0X_REGEX.pattern})")
-BACKTRACE_LINE_REGEX = re.compile(rf"Backtrace:((?: {BACKTRACE_ITEM_REGEX.pattern})+)")
+LAST_N_LINES_ON_EXCEPTION = 50
 
-PATH_SOURCE_ESPIDF_REGEX = re.compile(r"(?<= at )/opt/esp/idf/(.*?):(?=\d)")
-PATH_SOURCE_MICROPYTHON_REGEX = re.compile(r"(?<= at )/usr/local/app/micropython/(.*?):(?=\d)")
+class ParsedThreadLine:
+    HEX_WITHOUT_0X_REGEX: Final[str] = re.compile(r"(?<!\w)[0-9a-fA-F]+(?!\w)")
+    HEX_WITH_0X_REGEX: Final[str] = re.compile(rf"(?<!\w)0[xX][0-9a-fA-F]+(?!\w)")
 
-ADDR2LINE_PROC = None
-ADDR2LINE_CACHE = {}
+    LINE_REGEX: Final[str] = re.compile(rf"((?=\w\w\w\w\w\w\w\w ){HEX_WITHOUT_0X_REGEX.pattern}) (\d+) (.*)")
 
-def getAddr2lineProcess() -> subprocess.Popen:
-    global ADDR2LINE_PROC
-    if ADDR2LINE_PROC is None:
-        cmd = [ADDR2LINE, "-aCfp", "-e", ELF_PATH]
-        ADDR2LINE_PROC = subprocess.Popen(
-            cmd,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            bufsize=1,
-        )
-    assert ADDR2LINE_PROC.poll() is None
-    assert ADDR2LINE_PROC.stdin is not None
-    assert ADDR2LINE_PROC.stdout is not None
-    return ADDR2LINE_PROC
+    RESET_LINE_REGEX: Final[str] = re.compile(rf"rst:({HEX_WITH_0X_REGEX.pattern}) \(([^()]+)\),boot:0x13 \(SPI_FAST_FLASH_BOOT\)")
 
-def decodePcAddress(address: int) -> str:
-    if address not in ADDR2LINE_CACHE:
-        try:
-            proc = getAddr2lineProcess()
-            proc.stdin.write(f"{hex(address)}\n")
-            proc.stdin.flush()
+    threadLineNum: int
+    prevLineCrc: int
+    threadNum: int
+    line: str
 
-            line = proc.stdout.readline()
-            parts = [v.strip() for v in line.split(":", 1)]
-            assert(parts[0] == hex(address)), f"\"{parts[0]}\" != \"{hex(address)}\""
-            decoded = parts[1]
+    def __init__(self, line: str):
+        lineMatch = self.LINE_REGEX.fullmatch(line)
+        assert lineMatch is not None
 
-            decoded = PATH_SOURCE_ESPIDF_REGEX.sub(lambda m: "esp-idf/" + m.group(1) + "#L", decoded)
-            decoded = PATH_SOURCE_MICROPYTHON_REGEX.sub(lambda m: "micropython/" + m.group(1) + "#L", decoded)
+        v = int(lineMatch.group(1), 16)
+        self.threadLineNum = v >> 16
+        self.prevLineCrc = v & 0xffff
+        self.threadNum = int(lineMatch.group(2))
+        self.line = lineMatch.group(3)
 
-            ADDR2LINE_CACHE[address] = decoded
-        except Exception as e:
-            ADDR2LINE_CACHE[address] = f"[decode error: {type(e).__name__}: {e}]"
-    return ADDR2LINE_CACHE[address]
+        assert self.threadLineNum > 0 and self.threadLineNum <= 0xffff
+        assert self.threadNum > 0 and self.threadNum <= 0xffffffff
+
+class ParsedBacktraceFrame:
+    pc: int
+    sp: int | None
+
+    def __init__(self, pc: int, sp: int | None):
+        self.pc = pc
+        self.sp = sp
+
+class ParsedBacktrace:
+    FRAME_REGEX: Final[str] = re.compile(rf"({ParsedThreadLine.HEX_WITHOUT_0X_REGEX.pattern}|{ParsedThreadLine.HEX_WITH_0X_REGEX.pattern})(?::({ParsedThreadLine.HEX_WITH_0X_REGEX.pattern}))?")
+    LINE_REGEX: Final[str] = re.compile(rf"Backtrace:((?: {FRAME_REGEX.pattern})+)(?:\|<-(CORRUPTED|CONTINUES))?")
+
+    frames: list[ParsedBacktraceFrame]
+    isCorrupted: bool = False
+    isLimited: bool = False
+
+    def __init__(self, line: str):
+        lineMatch = self.LINE_REGEX.fullmatch(line)
+        assert lineMatch is not None
+
+        self.frames = []
+        for frameMatch in self.FRAME_REGEX.findall(lineMatch.group(1)):
+            self.frames.append(ParsedBacktraceFrame(int(frameMatch[0], 16), int(frameMatch[1], 16) if frameMatch[1] != "" else None))
+
+        # https://github.com/espressif/esp-idf/blob/v6.1.1/components/esp_system/port/arch/xtensa/debug_helpers.c#L91
+        if lineMatch.group(4) is not None:
+            if lineMatch.group(4) == "CORRUPTED":
+                self.isCorrupted = True
+            else:
+                assert lineMatch.group(4) == "CONTINUES"
+                self.isLimited = True
+
+class Addr2LineDecoder:
+    PATH_SOURCE_ESPIDF_REGEX: Final[str] = re.compile(r"(?<= at )/opt/esp/idf/(.*?):(?=\d)")
+    PATH_SOURCE_MICROPYTHON_REGEX: Final[str] = re.compile(r"(?<= at )/usr/local/app/micropython/(.*?):(?=\d)")
+
+    process: subprocess.Popen = None
+    cache: dict[int, str] = {}
+
+    def createProcess(self) -> None:
+        if self.process is None:
+            cmd = [ADDR2LINE, "-aCfp", "-e", ELF_PATH]
+            self.process = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                bufsize=1,
+            )
+
+        assert self.process.poll() is None
+        assert self.process.stdin is not None
+        assert self.process.stdout is not None
+
+    def decodePcAddress(self, address: int) -> str:
+        if address not in self.cache:
+            try:
+                self.createProcess()
+                self.process.stdin.write(f"{hex(address)}\n")
+                self.process.stdin.flush()
+
+                line = self.process.stdout.readline()
+                parts = [v.strip() for v in line.split(":", 1)]
+                assert parts[0] == hex(address), f"\"{parts[0]}\" != \"{hex(address)}\""
+                decoded = parts[1]
+
+                decoded = self.PATH_SOURCE_ESPIDF_REGEX.sub(lambda m: "esp-idf/" + m.group(1) + "#L", decoded)
+                decoded = self.PATH_SOURCE_MICROPYTHON_REGEX.sub(lambda m: "micropython/" + m.group(1) + "#L", decoded)
+
+                self.cache[address] = decoded
+            except Exception as e:
+                self.cache[address] = f"[addr2line decode error: {type(e).__name__}: {e}]"
+        return self.cache[address]
+
+addr2LineDecoder = Addr2LineDecoder()
+
+def decodeBacktraceToString(line: str) -> str:
+    backtrace = ParsedBacktrace(line)
+    res = ["Decoded backtrace:"]
+    for i, frame in enumerate(backtrace.frames):
+        res.append(f"  {(len(backtrace.frames) - i):4d}. {hex(frame.pc)} -> {addr2LineDecoder.decodePcAddress(frame.pc)}")
+    return "\n".join(res)
+
+def _tryDecodeAllBacktracesReplace(m: re.Match) -> str:
+    try:
+        return f"{m.group(0)}\n{decodeBacktraceToString(m.group(0))}\n"
+    except Exception as e:
+        return f"{m.group(0)}\n!! BACKTRACE DECODE FAILED:\n{"".join(traceback.format_exception(e, chain=False))}!!\n"
+
+def tryDecodeAllBacktraces(line: str) -> str:
+    return ParsedBacktrace.LINE_REGEX.sub(_tryDecodeAllBacktracesReplace, line).rstrip("\n")
 
 def main() -> None:
-    prevMallocLine = None
-    nextPrintCounter = None
-    for line in sys.stdin:
-        try:
-            match = MALLOC_LINE_REGEX.fullmatch(line.strip())
-            if match:
-                assert(prevMallocLine is None), "unexpected malloc line"
-                prevMallocLine = line.strip()
+    stdinQueue: queue.Queue[bytes] = queue.Queue()
+    def _enqueueStdin() -> None:
+        for line in sys.stdin.buffer:
+            stdinQueue.put(line, block=False)
+        stdinQueue.put(None, block=False)
+    threading.Thread(target=_enqueueStdin, daemon=True).start()
 
-                if nextPrintCounter is None:
-                    nextPrintCounter = int(match.group(7))
-                assert(int(match.group(7)) == nextPrintCounter), "unexpected print counter"
-                nextPrintCounter = nextPrintCounter + 1
-            elif prevMallocLine is not None:
-                # https://github.com/espressif/esp-idf/blob/v5.5.6/components/esp_system/port/arch/xtensa/debug_helpers.c#L71
-                if line.strip() == "":
-                    pass
-                elif "Backtrace: " in line:
-                    print(prevMallocLine)
-                    prevMallocLine = None
-                    print("Backtrace:")
-                    match = BACKTRACE_LINE_REGEX.fullmatch(line.strip())
-                    assert(match), "unexpected backtrace format"
-                    pcAddresses = [int(v, 16) for v in BACKTRACE_ITEM_REGEX.findall(match.group(1))]
-                    for i, pcAddress in enumerate(pcAddresses):
-                        decoded = decodePcAddress(pcAddress)
-                        if i == 0:
-                            assert(decoded.startswith("malloc_print_backtrace at ")), "unexpected top function"
-                        else:
-                            print(f"  {(len(pcAddresses) - i):4d}. {hex(pcAddress)} -> {decoded}")
-                else:
-                    assert(False), "backtrace line expected"
+    lastNLines = deque(maxlen=LAST_N_LINES_ON_EXCEPTION)
+    lastLineRawWhenParsed = None
+    lastLineNumByThread = {}
+    for lineRaw in iter(stdinQueue.get, None):
+        lineRaw = lineRaw.rstrip(b"\r\n")
+        line = lineRaw.decode("utf-8", errors="replace")
+        lastNLines.append(line)
+        try:
+            if ParsedThreadLine.LINE_REGEX.match(line) is None: # power-on, manual/wdt/panic reset...
+                sys.stdout.write(tryDecodeAllBacktraces(line))
+                sys.stdout.write("\n")
+
+                if ParsedThreadLine.RESET_LINE_REGEX.match(line) is not None:
+                    lastLineRawWhenParsed = None
+                    lastLineNumByThread = {}
             else:
-                sys.stdout.write(line)
+                lineParsed = ParsedThreadLine(line)
+                lastLineNumByThread[lineParsed.threadNum] = ((lastLineNumByThread[lineParsed.threadNum] if lastLineNumByThread[lineParsed.threadNum] < 0x7fff else 0) if lineParsed.threadNum in lastLineNumByThread else 0) + 1
+                lastLineRawWhenParsedCrc = (binascii.crc32(lastLineRawWhenParsed) if lastLineRawWhenParsed is not None else 0) & 0xffff
+                lastLineRawWhenParsed = lineRaw
+
+                assert lineParsed.threadLineNum == lastLineNumByThread[lineParsed.threadNum], f"{lineParsed.threadLineNum} != {lastLineNumByThread[lineParsed.threadNum]}"
+                assert lineParsed.prevLineCrc == lastLineRawWhenParsedCrc, f"\"{hex(lineParsed.prevLineCrc)}\" != \"{hex(lastLineRawWhenParsedCrc)}\""
+
+                # TODO
         except Exception as e:
-            sys.stdout.write(line)
+            sys.stdout.write("\n")
+            sys.stdout.write("=" * 120)
+            sys.stdout.write("\n")
+            msg = f"==== last {LAST_N_LINES_ON_EXCEPTION} lines before uncaught exception "
+            sys.stdout.write(msg)
+            sys.stdout.write("=" * (120 - len(msg)))
+            sys.stdout.write("\n")
+            sys.stdout.write("=" * 120)
+            sys.stdout.write("\n")
+            for line in lastNLines:
+                sys.stdout.write(tryDecodeAllBacktraces(line))
+                sys.stdout.write("\n")
+            sys.stdout.write("=" * 120)
+            sys.stdout.write("\n")
             raise
-        sys.stdout.flush()
+        # sys.stdout.flush()
 
 if __name__ == "__main__":
     main()

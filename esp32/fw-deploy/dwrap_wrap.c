@@ -41,15 +41,42 @@ extern mp_vm_return_kind_t __real_mp_execute_bytecode(mp_code_state_t *code_stat
 // prevent accessing thread-local variables too early
 static bool s_dwrap_booted = false;
 
-// prevent in-thread reentrancy
-static __thread bool stl_dwrap_in_enter = false;
+typedef struct {
+    // prevent in-thread reentrancy
+    bool in_enter;
+    // prevent almost duplicate malloc logs
+    // IDF 5.x https://github.com/espressif/esp-idf/blob/v5.5.6/components/newlib/src/heap.c#L24
+    // IDF 6.x https://github.com/espressif/esp-idf/blob/v6.1.1/components/esp_libc/src/heap.c#L24
+    bool next_expect_heap_caps_malloc_base;
+    bool next_expect_heap_caps_free;
+    bool next_expect_heap_caps_realloc_base;
+} dwrap_flags_t;
+
+static __thread dwrap_flags_t stl_dwrap_flags = { 0 };
 
 HEAP_IRAM_ATTR NOINLINE_ATTR uint64_t dwrap_call_enter(void *fn_ptr) {
-    if (xPortInIsrContext() || xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED || !s_dwrap_booted || stl_dwrap_in_enter) {
+    if (!s_dwrap_booted || xPortInIsrContext() || stl_dwrap_flags.in_enter) {
         return 0;
     }
 
-    stl_dwrap_in_enter = true;
+    if (stl_dwrap_flags.next_expect_heap_caps_malloc_base) {
+        assert(fn_ptr == &__real_heap_caps_malloc_base);
+        stl_dwrap_flags.next_expect_heap_caps_malloc_base = false;
+
+        return 0;
+    } else if (stl_dwrap_flags.next_expect_heap_caps_free) {
+        assert(fn_ptr == &__real_heap_caps_free);
+        stl_dwrap_flags.next_expect_heap_caps_free = false;
+
+        return 0;
+    } else if (stl_dwrap_flags.next_expect_heap_caps_realloc_base) {
+        assert(fn_ptr == &__real_heap_caps_realloc_base);
+        stl_dwrap_flags.next_expect_heap_caps_realloc_base = false;
+
+        return 0;
+    }
+
+    stl_dwrap_flags.in_enter = true;
 
     dwrap_raw_print_mutex_take();
 
@@ -93,7 +120,7 @@ HEAP_IRAM_ATTR NOINLINE_ATTR uint64_t dwrap_call_enter(void *fn_ptr) {
 
     dwrap_raw_print_mutex_give();
 
-    stl_dwrap_in_enter = false;
+    stl_dwrap_flags.in_enter = false;
 
     return 1;
 }
@@ -103,7 +130,7 @@ HEAP_IRAM_ATTR NOINLINE_ATTR void dwrap_call_exit(uint64_t call_num) {
         return;
     }
 
-    assert(!stl_dwrap_in_enter);
+    assert(!stl_dwrap_flags.in_enter);
 
     dwrap_raw_print_mutex_take();
     dwrap_raw_print("\nexit\n\n");
@@ -119,9 +146,18 @@ void __wrap_app_main(void) {
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_malloc(size_t size) {
+    if (!s_dwrap_booted) { // prevent LoadProhibited exception
+        return __real_malloc(size);
+    }
+
     uint64_t call_num = dwrap_call_enter(&__real_malloc);
 
+    if (call_num != 0) {
+        stl_dwrap_flags.next_expect_heap_caps_malloc_base = true;
+    }
+
     void *ptr = __real_malloc(size);
+    assert(!stl_dwrap_flags.next_expect_heap_caps_malloc_base);
 
     dwrap_call_exit(call_num);
 
@@ -129,17 +165,37 @@ HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_malloc(size_t size) {
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void __wrap_free(void *ptr) {
+    if (!s_dwrap_booted) { // prevent LoadProhibited exception
+        __real_free(ptr);
+
+        return;
+    }
+
     uint64_t call_num = dwrap_call_enter(&__real_free);
 
+    if (call_num != 0) {
+        stl_dwrap_flags.next_expect_heap_caps_free = true;
+    }
+
     __real_free(ptr);
+    assert(!stl_dwrap_flags.next_expect_heap_caps_free);
 
     dwrap_call_exit(call_num);
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_calloc(size_t num, size_t size) {
+    if (!s_dwrap_booted) { // prevent LoadProhibited exception
+        return __real_calloc(num, size);
+    }
+
     uint64_t call_num = dwrap_call_enter(&__real_calloc);
 
+    if (call_num != 0) {
+        stl_dwrap_flags.next_expect_heap_caps_malloc_base = true;
+    }
+
     void *ptr = __real_calloc(num, size);
+    assert(!stl_dwrap_flags.next_expect_heap_caps_malloc_base);
 
     dwrap_call_exit(call_num);
 
@@ -147,9 +203,18 @@ HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_calloc(size_t num, size_t size) {
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_realloc(void *ptr, size_t size) {
+    if (!s_dwrap_booted) { // prevent LoadProhibited exception
+        return __real_realloc(ptr, size);
+    }
+
     uint64_t call_num = dwrap_call_enter(&__real_realloc);
 
+    if (call_num != 0) {
+        stl_dwrap_flags.next_expect_heap_caps_realloc_base = true;
+    }
+
     void *new_ptr = __real_realloc(ptr, size);
+    assert(!stl_dwrap_flags.next_expect_heap_caps_realloc_base);
 
     dwrap_call_exit(call_num);
 

@@ -26,9 +26,7 @@ void dwrap_raw_print_mutex_take(void);
 void dwrap_raw_print_mutex_give(void);
 
 // unique since restart, never reused
-uint64_t dwrap_raw_print_get_thread_num(void);
-
-uint32_t dwrap_raw_print_get_thread_lines(void);
+uint32_t dwrap_raw_print_get_thread_num(void);
 
 
 void dwrap_raw_panic(const char *fmt, ...);

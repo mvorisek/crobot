@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include "esp_rom_crc.h"
 #include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "dwrap_raw_print.h"
@@ -28,32 +29,35 @@ dwrap_strn21_t dwrap_uint64_to_strn(uint64_t v) {
     return res;
 }
 
-static uint64_t s_dwrap_print_last_thread_num = 0;
-static __thread uint64_t stl_dwrap_thread_num = 0;
-
-static __thread int32_t stl_dwrap_print_lines = 0;
+static uint32_t s_dwrap_raw_print_last_line_crc = 0;
+static __thread int16_t stl_dwrap_raw_print_line_num = 0;
 
 void dwrap_raw_print_char(const char ch) {
-    if (stl_dwrap_print_lines <= 0) {
-        stl_dwrap_print_lines = -stl_dwrap_print_lines + 1;
+    if (stl_dwrap_raw_print_line_num <= 0) {
+        stl_dwrap_raw_print_line_num = -stl_dwrap_raw_print_line_num + 1;
 
-        if (dwrap_raw_print_get_thread_num() == 2) {
-            dwrap_raw_printf("µP ");
-        } else {
-            dwrap_raw_printf("%06s ", dwrap_uint64_to_str(dwrap_raw_print_get_thread_num()));
-        }
+        uint32_t last_line_crc = s_dwrap_raw_print_last_line_crc;
+        s_dwrap_raw_print_last_line_crc = 0;
+
+        dwrap_raw_printf("%04" PRIx16 "%04" PRIx16 " %" PRIu32 " ", stl_dwrap_raw_print_line_num, (uint16_t) (last_line_crc & 0xffff), dwrap_raw_print_get_thread_num());
     }
 
     esp_rom_output_to_channels(ch);
 
     if (ch == '\n') {
-        stl_dwrap_print_lines = -stl_dwrap_print_lines;
+        if (stl_dwrap_raw_print_line_num >= INT16_MAX) {
+            stl_dwrap_raw_print_line_num = 0;
+        }
+
+        stl_dwrap_raw_print_line_num = -stl_dwrap_raw_print_line_num;
+    } else if (ch != '\r') {
+        s_dwrap_raw_print_last_line_crc = esp_rom_crc32_le(s_dwrap_raw_print_last_line_crc, (const uint8_t *) &ch, 1);
     }
 }
 
 void dwrap_raw_print(const char *str) {
-    for (size_t i = 0; str[i] != '\0'; i++) {
-        dwrap_raw_print_char(str[i]);
+    for (; *str != '\0'; str++) {
+        dwrap_raw_print_char(*str);
     }
 }
 
@@ -137,16 +141,16 @@ void dwrap_raw_print_mutex_give(void) {
     xSemaphoreGive(s_dwrap_raw_print_mutex);
 }
 
-uint64_t dwrap_raw_print_get_thread_num(void) {
-    if (stl_dwrap_thread_num == 0) {
-        stl_dwrap_thread_num = ++s_dwrap_print_last_thread_num;
+static uint32_t s_dwrap_raw_print_last_thread_num = 0;
+static __thread uint32_t stl_dwrap_raw_print_thread_num = 0;
+
+uint32_t dwrap_raw_print_get_thread_num(void) {
+    if (stl_dwrap_raw_print_thread_num == 0) {
+        assert(s_dwrap_raw_print_last_thread_num != UINT32_MAX);
+        stl_dwrap_raw_print_thread_num = ++s_dwrap_raw_print_last_thread_num;
     }
 
-    return stl_dwrap_thread_num;
-}
-
-uint32_t dwrap_raw_print_get_thread_lines(void) {
-    return abs(stl_dwrap_print_lines);
+    return stl_dwrap_raw_print_thread_num;
 }
 
 void dwrap_raw_panic(const char *fmt, ...) {
