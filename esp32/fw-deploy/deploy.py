@@ -314,7 +314,7 @@ import os
 
 def downloadScript():
     rnd = binascii.hexlify(os.urandom(16)).decode()
-    with request("GET", d.apiBaseUrl + '?action=get_latest_script&rnd=' + rnd, timeout=1) as resp:
+    with request("GET", 'https://micro.fel.cvut.cz/en/?rnd=' + rnd, timeout=1) as resp:
         return resp.text
 
 i = -1
