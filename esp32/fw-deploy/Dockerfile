@@ -59,6 +59,10 @@ RUN sed -E "s/(CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=)y/\1n/" -i board
 # DEBUG malloc 1/2
 COPY dwrap.patch .
 RUN git apply dwrap.patch
+COPY dwrap_raw_print.h .
+COPY dwrap_raw_print.c .
+COPY dwrap_backtrace.h .
+COPY dwrap_backtrace.c .
 COPY dwrap_wrap_noop.c dwrap_wrap.c
 
 # path Micropython to boot from cloud

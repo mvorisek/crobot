@@ -36,7 +36,7 @@ import os
 # TODO tests:
 # - nested capture
 # - print to stderr
-class CaptureTerm(io.IOBase): 
+class CaptureTerm(io.IOBase):
     def __init__(self, slot = 0):
         self.slot = slot
         self.buf = io.BytesIO()
@@ -101,7 +101,7 @@ def getLan() -> LAN | None:
             phy_addr=1
         )
         lan.active(True)
-        
+
         return lan
     except OSError as e:
         # board without LAN chip
@@ -155,12 +155,12 @@ if len(globals()["__mvorisek__nesting_counter__"]) <= 1:
         try:
             start = time.ticks_ms() # debug
             print("d")
-            
-            
 
-            
-            
-            
+
+
+
+
+
             res = executeFxWithCaptureTermAndException(downloadScript)
             if res.exception is not None:
                 print("# download failed")
@@ -168,19 +168,19 @@ if len(globals()["__mvorisek__nesting_counter__"]) <= 1:
             code = res.returnValue
             print("de") # debug
             print(f"Elapsed download time: {time.ticks_diff(time.ticks_ms(), start)} ms")
-            
+
             res = executeFxWithCaptureTermAndException(exec, code)
-            
+
             res = executeFxWithCaptureTermAndException(uploadResult, res.termOutput)
             if res.exception is not None:
                 print("# upload failed")
                 continue
-            
+
             print('... main loop iteration (download script + upload result) completed ...')
         finally:
             del globals()["__mvorisek__nesting_counter__"][-1]
             globals()["__mvorisek__nesting_counter__"][-1] += 1
-      
+
 
 
 

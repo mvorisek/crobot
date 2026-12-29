@@ -2,6 +2,11 @@
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include "py/bc.h"
+#include "py/obj.h"
+#include "py/runtime.h"
+
+extern void __real_app_main(void);
 
 extern void *__real_malloc(size_t size);
 extern void  __real_free(void *ptr);
@@ -22,6 +27,13 @@ extern void  __real_gc_collect(void);
 extern int __real_esp_rom_printf(const char *fmt, ...);
 extern int __real_esp_rom_vprintf(const char *fmt, va_list args);
 extern int __real_uart_stdout_tx_strn(const char *str, size_t len);
+
+extern mp_vm_return_kind_t __real_mp_execute_bytecode(mp_code_state_t *code_state, volatile mp_obj_t inject_exc);
+
+
+void __wrap_app_main(void) {
+    __real_app_main();
+}
 
 
 void *__wrap_malloc(size_t size) {
@@ -113,4 +125,9 @@ int __wrap_esp_rom_printf(const char *fmt, ...) {
 
 int __wrap_uart_stdout_tx_strn(const char *str, size_t len) {
     return __real_uart_stdout_tx_strn(str, len);
+}
+
+
+mp_vm_return_kind_t __wrap_mp_execute_bytecode(mp_code_state_t *code_state, volatile mp_obj_t inject_exc) {
+    return __real_mp_execute_bytecode(code_state, inject_exc);
 }

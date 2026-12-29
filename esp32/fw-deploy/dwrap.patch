@@ -2,18 +2,23 @@ diff --git a/ports/esp32/esp32_common.cmake b/ports/esp32/esp32_common.cmake
 index 058e128..3a28e89 100644
 --- a/ports/esp32/esp32_common.cmake
 +++ b/ports/esp32/esp32_common.cmake
-@@ -139,6 +139,7 @@ list(APPEND MICROPY_SOURCE_PORT
+@@ -139,6 +139,9 @@ list(APPEND MICROPY_SOURCE_PORT
      mpnimbleport.c
      modsocket.c
      lwip_patch.c
 +    dwrap_wrap.c
++    dwrap_raw_print.c
++    dwrap_backtrace.c
      modesp.c
      esp32_nvs.c
      esp32_partition.c
-@@ -344,6 +345,51 @@ target_link_options(${MICROPY_TARGET} PUBLIC
+@@ -344,6 +345,57 @@ target_link_options(${MICROPY_TARGET} PUBLIC
    -Wl,--undefined=esp_panic_handler
    -Wl,--wrap=esp_panic_handler
    -Wl,--wrap=esp_efuse_rtc_calib_get_ver
++
++  -Wl,--undefined=app_main
++  -Wl,--wrap=app_main
 +
 +  -Wl,--undefined=malloc
 +  -Wl,--wrap=malloc
@@ -59,6 +64,9 @@ index 058e128..3a28e89 100644
 +  -Wl,--wrap=esp_rom_vprintf
 +  -Wl,--undefined=uart_stdout_tx_strn
 +  -Wl,--wrap=uart_stdout_tx_strn
++
++  -Wl,--undefined=mp_execute_bytecode
++  -Wl,--wrap=mp_execute_bytecode
  )
- 
+
  # Collect all of the include directories and compile definitions for the IDF components,

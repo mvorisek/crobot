@@ -14,15 +14,16 @@ import subprocess
 ADDR2LINE = "xtensa-esp-elf-addr2line"
 ELF_PATH = sys.argv[1]
 
-HEX_REGEX = re.compile(r"0x[0-9a-fA-F]++")
+HEX_WITHOUT_0X_REGEX = re.compile(r"[0-9a-fA-F]++")
+HEX_REGEX = re.compile(rf"0x{HEX_WITHOUT_0X_REGEX.pattern}")
 MALLOC_LINE_REGEX = re.compile(
     r"\[(malloc|free|calloc|realloc)\]"
     r" (alloc|free|realloc|error):"
     r" (\d+)(?: -> (\d+))? bytes(?: requested)?"
     rf" \((?:ptr ({HEX_REGEX.pattern})(?: -> ({HEX_REGEX.pattern}))?, )?#(\d+)\)"
 )
-BACKTRACE_ITEM_REGEX = re.compile(rf"({HEX_REGEX.pattern}):(?:{HEX_REGEX.pattern})")
-BACKTRACE_LINE_REGEX = re.compile(rf"Backtrace:(?: (?:{BACKTRACE_ITEM_REGEX.pattern})+)+")
+BACKTRACE_ITEM_REGEX = re.compile(rf"({HEX_WITHOUT_0X_REGEX.pattern})")
+BACKTRACE_LINE_REGEX = re.compile(rf"Backtrace:((?: {BACKTRACE_ITEM_REGEX.pattern})+)")
 
 PATH_SOURCE_ESPIDF_REGEX = re.compile(r"(?<= at )/opt/esp/idf/(.*?):(?=\d)")
 PATH_SOURCE_MICROPYTHON_REGEX = re.compile(r"(?<= at )/usr/local/app/micropython/(.*?):(?=\d)")
@@ -89,8 +90,9 @@ def main() -> None:
                     print(prevMallocLine)
                     prevMallocLine = None
                     print("Backtrace:")
-                    assert(BACKTRACE_LINE_REGEX.fullmatch(line.strip())), "unexpected backtrace format"
-                    pcAddresses = [int(v, 16) for v in BACKTRACE_ITEM_REGEX.findall(line)]
+                    match = BACKTRACE_LINE_REGEX.fullmatch(line.strip())
+                    assert(match), "unexpected backtrace format"
+                    pcAddresses = [int(v, 16) for v in BACKTRACE_ITEM_REGEX.findall(match.group(1))]
                     for i, pcAddress in enumerate(pcAddresses):
                         decoded = decodePcAddress(pcAddress)
                         if i == 0:
