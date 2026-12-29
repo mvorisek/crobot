@@ -118,10 +118,13 @@ RUN head -c 4096 /dev/zero | tr '\0' '\377' | cat - fw-micropython-esp32.bin > t
 COPY --from=build-fw /usr/local/app/micropython/ports/esp32/build-ESP32_GENERIC/micropython.elf fw-micropython-esp32.elf
 COPY --from=build-fw /opt/esp/tools/xtensa-esp-elf/esp-*/xtensa-esp-elf/bin/xtensa-esp-elf-addr2line /usr/local/bin
 
+RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin  --timeout 3s > dump.txt
+RUN ls -lah dump.txt
+
 COPY decode_backtrace.py .
 
 # never cache build since this line
 ADD "https://www.random.org/cgi-bin/randbyte?nbytes=64&format=h" skipcache
 
-RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin --timeout 36300s \
-    | (python3 decode_backtrace.py fw-micropython-esp32.elf; kill -- -$$)
+
+RUN cat dump.txt | (python3 decode_backtrace.py fw-micropython-esp32.elf)
