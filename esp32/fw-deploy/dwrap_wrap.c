@@ -7,6 +7,7 @@
 #include "esp_attr.h"
 #include "esp_cpu_utils.h"
 #include "esp_debug_helpers.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "py/bc.h"
 #include "py/obj.h"
@@ -54,6 +55,14 @@ typedef struct {
 
 static __thread dwrap_flags_t stl_dwrap_flags = { 0 };
 
+static inline uint8_t dwrap_get_core_id() {
+    return (uint8_t) esp_cpu_get_core_id();
+}
+
+static inline uint64_t dwrap_get_time_us() {
+    return (uint64_t) esp_timer_get_time();
+}
+
 HEAP_IRAM_ATTR NOINLINE_ATTR bool dwrap_call_enter(void *fn_ptr) {
     if (!s_dwrap_booted || xPortInIsrContext() || stl_dwrap_flags.in_enter) {
         return false;
@@ -75,6 +84,9 @@ HEAP_IRAM_ATTR NOINLINE_ATTR bool dwrap_call_enter(void *fn_ptr) {
 
         return false;
     }
+
+    uint8_t cpu_id = dwrap_get_core_id();
+    uint64_t time_us = dwrap_get_time_us();
 
     stl_dwrap_flags.in_enter = true;
 
@@ -116,6 +128,11 @@ HEAP_IRAM_ATTR NOINLINE_ATTR bool dwrap_call_enter(void *fn_ptr) {
         dwrap_raw_panic("Unknown %p function pointer", fn_ptr);
     }
 
+    dwrap_raw_printf(" %u ", cpu_id);
+    dwrap_raw_print_uint64(time_us);
+    dwrap_raw_print_char('+');
+    dwrap_raw_print_uint64(dwrap_get_time_us() - time_us);
+
     dwrap_backtrace_raw_print();
 
     dwrap_raw_print_mutex_give();
@@ -130,10 +147,17 @@ HEAP_IRAM_ATTR NOINLINE_ATTR void dwrap_call_exit(bool call_entered) {
         return;
     }
 
+    uint64_t time_us = dwrap_get_time_us();
+
     assert(!stl_dwrap_flags.in_enter);
 
     dwrap_raw_print_mutex_take();
-    dwrap_raw_print("\n[dwrap_call_exit]\n\n");
+    dwrap_raw_print("\n[dwrap_call_exit] ");
+    dwrap_raw_printf("%u ", dwrap_get_core_id());
+    dwrap_raw_print_uint64(time_us);
+    dwrap_raw_print_char('+');
+    dwrap_raw_print_uint64(dwrap_get_time_us() - time_us);
+    dwrap_raw_print("\n\n");
     dwrap_raw_print_mutex_give();
 }
 
