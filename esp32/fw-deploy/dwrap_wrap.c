@@ -54,33 +54,33 @@ typedef struct {
 
 static __thread dwrap_flags_t stl_dwrap_flags = { 0 };
 
-HEAP_IRAM_ATTR NOINLINE_ATTR uint64_t dwrap_call_enter(void *fn_ptr) {
+HEAP_IRAM_ATTR NOINLINE_ATTR bool dwrap_call_enter(void *fn_ptr) {
     if (!s_dwrap_booted || xPortInIsrContext() || stl_dwrap_flags.in_enter) {
-        return 0;
+        return false;
     }
 
     if (stl_dwrap_flags.next_expect_heap_caps_malloc_base) {
         assert(fn_ptr == &__real_heap_caps_malloc_base);
         stl_dwrap_flags.next_expect_heap_caps_malloc_base = false;
 
-        return 0;
+        return false;
     } else if (stl_dwrap_flags.next_expect_heap_caps_free) {
         assert(fn_ptr == &__real_heap_caps_free);
         stl_dwrap_flags.next_expect_heap_caps_free = false;
 
-        return 0;
+        return false;
     } else if (stl_dwrap_flags.next_expect_heap_caps_realloc_base) {
         assert(fn_ptr == &__real_heap_caps_realloc_base);
         stl_dwrap_flags.next_expect_heap_caps_realloc_base = false;
 
-        return 0;
+        return false;
     }
 
     stl_dwrap_flags.in_enter = true;
 
     dwrap_raw_print_mutex_take();
 
-    dwrap_raw_print("\nenter ");
+    dwrap_raw_print("\n[dwrap_call_enter] ");
 
     if (fn_ptr == &__real_malloc) {
         dwrap_raw_print("malloc");
@@ -122,18 +122,18 @@ HEAP_IRAM_ATTR NOINLINE_ATTR uint64_t dwrap_call_enter(void *fn_ptr) {
 
     stl_dwrap_flags.in_enter = false;
 
-    return 1;
+    return true;
 }
 
-HEAP_IRAM_ATTR NOINLINE_ATTR void dwrap_call_exit(uint64_t call_num) {
-    if (call_num == 0) {
+HEAP_IRAM_ATTR NOINLINE_ATTR void dwrap_call_exit(bool call_entered) {
+    if (!call_entered) {
         return;
     }
 
     assert(!stl_dwrap_flags.in_enter);
 
     dwrap_raw_print_mutex_take();
-    dwrap_raw_print("\nexit\n\n");
+    dwrap_raw_print("\n[dwrap_call_exit]\n\n");
     dwrap_raw_print_mutex_give();
 }
 
@@ -150,16 +150,16 @@ HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_malloc(size_t size) {
         return __real_malloc(size);
     }
 
-    uint64_t call_num = dwrap_call_enter(&__real_malloc);
+    bool call_entered = dwrap_call_enter(&__real_malloc);
 
-    if (call_num != 0) {
+    if (call_entered) {
         stl_dwrap_flags.next_expect_heap_caps_malloc_base = true;
     }
 
     void *ptr = __real_malloc(size);
     assert(!stl_dwrap_flags.next_expect_heap_caps_malloc_base);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 
     return ptr;
 }
@@ -171,16 +171,16 @@ HEAP_IRAM_ATTR NOINLINE_ATTR void __wrap_free(void *ptr) {
         return;
     }
 
-    uint64_t call_num = dwrap_call_enter(&__real_free);
+    bool call_entered = dwrap_call_enter(&__real_free);
 
-    if (call_num != 0) {
+    if (call_entered) {
         stl_dwrap_flags.next_expect_heap_caps_free = true;
     }
 
     __real_free(ptr);
     assert(!stl_dwrap_flags.next_expect_heap_caps_free);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_calloc(size_t num, size_t size) {
@@ -188,16 +188,16 @@ HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_calloc(size_t num, size_t size) {
         return __real_calloc(num, size);
     }
 
-    uint64_t call_num = dwrap_call_enter(&__real_calloc);
+    bool call_entered = dwrap_call_enter(&__real_calloc);
 
-    if (call_num != 0) {
+    if (call_entered) {
         stl_dwrap_flags.next_expect_heap_caps_malloc_base = true;
     }
 
     void *ptr = __real_calloc(num, size);
     assert(!stl_dwrap_flags.next_expect_heap_caps_malloc_base);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 
     return ptr;
 }
@@ -207,16 +207,16 @@ HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_realloc(void *ptr, size_t size) {
         return __real_realloc(ptr, size);
     }
 
-    uint64_t call_num = dwrap_call_enter(&__real_realloc);
+    bool call_entered = dwrap_call_enter(&__real_realloc);
 
-    if (call_num != 0) {
+    if (call_entered) {
         stl_dwrap_flags.next_expect_heap_caps_realloc_base = true;
     }
 
     void *new_ptr = __real_realloc(ptr, size);
     assert(!stl_dwrap_flags.next_expect_heap_caps_realloc_base);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 
     return new_ptr;
 }
@@ -243,105 +243,105 @@ HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap__realloc_r(struct _reent *r, void *ptr
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_heap_caps_malloc_base(size_t size, uint32_t caps) {
-    uint64_t call_num = dwrap_call_enter(&__real_heap_caps_malloc_base);
+    bool call_entered = dwrap_call_enter(&__real_heap_caps_malloc_base);
 
     void *ptr = __real_heap_caps_malloc_base(size, caps);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 
     return ptr;
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void __wrap_heap_caps_free(void *p) {
-    uint64_t call_num = dwrap_call_enter(&__real_heap_caps_free);
+    bool call_entered = dwrap_call_enter(&__real_heap_caps_free);
 
     __real_heap_caps_free(p);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_heap_caps_calloc_base(size_t num, size_t size, uint32_t caps) {
-    uint64_t call_num = dwrap_call_enter(&__real_heap_caps_calloc_base);
+    bool call_entered = dwrap_call_enter(&__real_heap_caps_calloc_base);
 
     void *ptr = __real_heap_caps_calloc_base(num, size, caps);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 
     return ptr;
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_heap_caps_realloc_base(void *ptr, size_t size, uint32_t caps) {
-    uint64_t call_num = dwrap_call_enter(&__real_heap_caps_realloc_base);
+    bool call_entered = dwrap_call_enter(&__real_heap_caps_realloc_base);
 
     void *new_ptr = __real_heap_caps_realloc_base(ptr, size, caps);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 
     return new_ptr;
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_heap_caps_aligned_alloc_base(size_t alignment, size_t size, uint32_t caps)  {
-    uint64_t call_num = dwrap_call_enter(&__real_heap_caps_aligned_alloc_base);
+    bool call_entered = dwrap_call_enter(&__real_heap_caps_aligned_alloc_base);
 
     void *ptr = __real_heap_caps_aligned_alloc_base(alignment, size, caps);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 
     return ptr;
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_gc_alloc(size_t size, unsigned int flags) {
-    uint64_t call_num = dwrap_call_enter(&__real_gc_alloc);
+    bool call_entered = dwrap_call_enter(&__real_gc_alloc);
 
     void *ptr = __real_gc_alloc(size, flags);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 
     return ptr;
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void __wrap_gc_free(void *ptr) {
-    uint64_t call_num = dwrap_call_enter(&__real_gc_free);
+    bool call_entered = dwrap_call_enter(&__real_gc_free);
 
     __real_gc_free(ptr);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void *__wrap_gc_realloc(void *ptr, size_t size, bool allow_move) {
-    uint64_t call_num = dwrap_call_enter(&__real_gc_realloc);
+    bool call_entered = dwrap_call_enter(&__real_gc_realloc);
 
     void *new_ptr = __real_gc_realloc(ptr, size, allow_move);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 
     return new_ptr;
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR void __wrap_gc_collect(void) {
-    uint64_t call_num = dwrap_call_enter(&__real_gc_collect);
+    bool call_entered = dwrap_call_enter(&__real_gc_collect);
 
     __real_gc_collect();
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 }
 
 // used by every ESP-IDF output
 // https://github.com/espressif/esp-idf/blob/v6.0.3/components/esp_rom/patches/esp_rom_print.c#L293
 HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_esp_rom_vprintf(const char *fmt, va_list args) {
-    uint64_t call_num = dwrap_call_enter(&__real_esp_rom_printf);
+    bool call_entered = dwrap_call_enter(&__real_esp_rom_printf);
 
     dwrap_raw_print_mutex_take();
     int res = dwrap_raw_vprintf(fmt, args);
     dwrap_raw_print_mutex_give();
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 
     return res;
 }
 
 HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_esp_rom_printf(const char *fmt, ...) {
-    uint64_t call_num = dwrap_call_enter(&__real_esp_rom_printf);
+    bool call_entered = dwrap_call_enter(&__real_esp_rom_printf);
 
     va_list args;
     va_start(args, fmt);
@@ -350,7 +350,7 @@ HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_esp_rom_printf(const char *fmt, ...) {
     dwrap_raw_print_mutex_give();
     va_end(args);
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 
     return res;
 }
@@ -359,13 +359,13 @@ HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_esp_rom_printf(const char *fmt, ...) {
 // https://github.com/micropython/micropython/blob/v1.29.0/ports/esp32/mphalport.c#L151
 // wrap uart_stdout_tx_strn() only to keep mp_os_dupterm_tx_strn() behaviour unchanged
 HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_uart_stdout_tx_strn(const char *str, size_t len) {
-    uint64_t call_num = dwrap_call_enter(&__real_uart_stdout_tx_strn);
+    bool call_entered = dwrap_call_enter(&__real_uart_stdout_tx_strn);
 
     dwrap_raw_print_mutex_take();
     dwrap_raw_printn(str, len);
     dwrap_raw_print_mutex_give();
 
-    dwrap_call_exit(call_num);
+    dwrap_call_exit(call_entered);
 
     return len;
 }
