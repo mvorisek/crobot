@@ -331,6 +331,8 @@ HEAP_IRAM_ATTR NOINLINE_ATTR void __wrap_gc_collect(void) {
 HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_esp_rom_vprintf(const char *fmt, va_list args) {
     bool call_entered = dwrap_call_enter(&__real_esp_rom_printf);
 
+    assert(call_entered); // DECISION: we expect no nesting, no ISR
+
     dwrap_raw_print_mutex_take();
     int res = dwrap_raw_vprintf(fmt, args);
     dwrap_raw_print_mutex_give();
@@ -342,6 +344,8 @@ HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_esp_rom_vprintf(const char *fmt, va_list
 
 HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_esp_rom_printf(const char *fmt, ...) {
     bool call_entered = dwrap_call_enter(&__real_esp_rom_printf);
+
+    assert(call_entered); // DECISION: we expect no nesting, no ISR
 
     va_list args;
     va_start(args, fmt);
@@ -360,6 +364,8 @@ HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_esp_rom_printf(const char *fmt, ...) {
 // wrap uart_stdout_tx_strn() only to keep mp_os_dupterm_tx_strn() behaviour unchanged
 HEAP_IRAM_ATTR NOINLINE_ATTR int __wrap_uart_stdout_tx_strn(const char *str, size_t len) {
     bool call_entered = dwrap_call_enter(&__real_uart_stdout_tx_strn);
+
+    assert(call_entered); // DECISION: we expect no nesting, no ISR
 
     dwrap_raw_print_mutex_take();
     dwrap_raw_printn(str, len);
