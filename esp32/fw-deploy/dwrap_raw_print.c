@@ -111,6 +111,12 @@ int dwrap_raw_printf(const char *fmt, ...) {
     return res;
 }
 
+extern volatile UBaseType_t port_uxCriticalNesting[];
+
+static bool dwrap_raw_print_in_critical_section() {
+    return port_uxCriticalNesting[xPortGetCoreID()] != 0;
+}
+
 static portMUX_TYPE s_dwrap_raw_print_mutex_spinlock = portMUX_INITIALIZER_UNLOCKED;
 static SemaphoreHandle_t s_dwrap_raw_print_mutex = NULL;
 
@@ -126,14 +132,20 @@ void dwrap_raw_print_mutex_take(void) {
         taskEXIT_CRITICAL(&s_dwrap_raw_print_mutex_spinlock);
     }
 
-    if (xTaskGetCurrentTaskHandle() == xTaskGetIdleTaskHandleForCore(xPortGetCoreID())) {
-        // https://github.com/espressif/esp-idf/issues/19720
-        while (xSemaphoreTake(s_dwrap_raw_print_mutex, 0) != pdTRUE) {
-            taskYIELD();
-        }
-    } else {
-        bool obtained = xSemaphoreTake(s_dwrap_raw_print_mutex, portMAX_DELAY) == pdTRUE;
+    if (dwrap_raw_print_in_critical_section()) {
+        // https://github.com/FreeRTOS/FreeRTOS-Kernel/issues/1606
+        bool obtained = xSemaphoreTake(s_dwrap_raw_print_mutex, 0) == pdTRUE;
         assert(obtained);
+    } else {
+        if (xTaskGetCurrentTaskHandle() == xTaskGetIdleTaskHandleForCore(xPortGetCoreID())) {
+            // https://github.com/espressif/esp-idf/issues/19720
+            while (xSemaphoreTake(s_dwrap_raw_print_mutex, 0) != pdTRUE) {
+                taskYIELD();
+            }
+        } else {
+            bool obtained = xSemaphoreTake(s_dwrap_raw_print_mutex, portMAX_DELAY) == pdTRUE;
+            assert(obtained);
+        }
     }
 }
 
