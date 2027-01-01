@@ -152,6 +152,7 @@ def main() -> None:
     threading.Thread(target=_enqueueStdin, daemon=True).start()
 
     lastNLines = deque(maxlen=LAST_N_LINES_ON_EXCEPTION)
+    panicDetected = False
     lastLineRawWhenParsed = None
     lastLineNumByThread = {}
     for lineRaw in iter(stdinQueue.get, None):
@@ -163,9 +164,15 @@ def main() -> None:
                 sys.stdout.write(tryDecodeAllBacktraces(line))
                 sys.stdout.write("\n")
 
-                if ParsedThreadLine.RESET_LINE_REGEX.match(line) is not None:
+                if line == "Rebooting...": # https://github.com/espressif/esp-idf/blob/v6.1.1/components/esp_system/panic.c#L486
+                    panicDetected = True
+                elif ParsedThreadLine.RESET_LINE_REGEX.match(line) is not None:
+                    if panicDetected:
+                        raise Exception("Panic detected")
                     lastLineRawWhenParsed = None
                     lastLineNumByThread = {}
+                    # uncomment to exit on any restart
+                    # raise Exception("Restart detected")
             else:
                 lineParsed = ParsedThreadLine(line)
                 lastLineNumByThread[lineParsed.threadNum] = ((lastLineNumByThread[lineParsed.threadNum] if lastLineNumByThread[lineParsed.threadNum] < 0x7fff else 0) if lineParsed.threadNum in lastLineNumByThread else 0) + 1
@@ -180,7 +187,7 @@ def main() -> None:
             sys.stdout.write("\n")
             sys.stdout.write("=" * 120)
             sys.stdout.write("\n")
-            msg = f"==== last {LAST_N_LINES_ON_EXCEPTION} lines before uncaught exception "
+            msg = f"==== last {LAST_N_LINES_ON_EXCEPTION} unfiltered lines before uncaught exception "
             sys.stdout.write(msg)
             sys.stdout.write("=" * (120 - len(msg)))
             sys.stdout.write("\n")
