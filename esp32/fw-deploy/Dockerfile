@@ -121,7 +121,7 @@ RUN head -c 4096 /dev/zero | tr '\0' '\377' | cat - fw-micropython-esp32.bin > t
 COPY --from=build-fw /usr/local/app/micropython/ports/esp32/build-ESP32_GENERIC/micropython.elf fw-micropython-esp32.elf
 COPY --from=build-fw /opt/esp/tools/xtensa-esp-elf/esp-*/xtensa-esp-elf/bin/xtensa-esp-elf-addr2line /usr/local/bin
 
-RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin  --timeout 2s > dump.txt
+RUN ~/.local/bin/esp-emu --chip esp32 --firmware fw-micropython-esp32.bin  --timeout 1s > dump.txt
 RUN ls -lah dump.txt
 
 COPY decode_backtrace.py .

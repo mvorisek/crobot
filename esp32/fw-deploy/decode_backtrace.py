@@ -151,6 +151,9 @@ def main() -> None:
         stdinQueue.put(None, block=False)
     threading.Thread(target=_enqueueStdin, daemon=True).start()
 
+    i = 0
+    mp_call_detected = False
+
     lastNLines = deque(maxlen=LAST_N_LINES_ON_EXCEPTION)
     panicDetected = False
     lastLineRawWhenParsed = None
@@ -181,6 +184,16 @@ def main() -> None:
 
                 assert lineParsed.threadLineNum == lastLineNumByThread[lineParsed.threadNum], f"{lineParsed.threadLineNum} != {lastLineNumByThread[lineParsed.threadNum]}"
                 assert lineParsed.prevLineCrc == lastLineRawWhenParsedCrc, f"\"{hex(lineParsed.prevLineCrc)}\" != \"{hex(lastLineRawWhenParsedCrc)}\""
+
+                if mp_call_detected or lineParsed.line != "" and not lineParsed.line.startswith("[dwrap_") and not lineParsed.line.startswith("Backtrace: "):
+                    sys.stdout.write(tryDecodeAllBacktraces(line))
+                    sys.stdout.write("\n")
+                    if mp_call_detected:
+                        i = i + 1
+                        if i > 20:
+                            sys.exit(1)
+                if 'network_wlan_make_new' in tryDecodeAllBacktraces(line):
+                    mp_call_detected = True
 
                 # TODO
         except Exception as e:
