@@ -133,6 +133,8 @@ HEAP_IRAM_ATTR NOINLINE_ATTR bool dwrap_call_enter(void *fn_ptr) {
     dwrap_raw_print_char('+');
     dwrap_raw_print_uint64(dwrap_get_time_us() - time_us);
 
+    dwrap_raw_printf(" %s", pcTaskGetName(NULL));
+
     dwrap_backtrace_raw_print();
 
     dwrap_raw_print_mutex_give();
