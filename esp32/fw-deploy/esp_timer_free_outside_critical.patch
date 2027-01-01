@@ -1,0 +1,34 @@
+diff --git a/components/esp_timer/src/esp_timer.c b/components/esp_timer/src/esp_timer.c
+index 8c59fbe4..24d63c5e 100644
+--- a/components/esp_timer/src/esp_timer.c
++++ b/components/esp_timer/src/esp_timer.c
+@@ -389,6 +389,7 @@ static ESP_TIMER_IRAM_ATTR bool timer_process_alarm(esp_timer_dispatch_t dispatc
+ static bool timer_process_alarm(esp_timer_dispatch_t dispatch_method)
+ #endif
+ {
++    struct esp_timer_list free_list = LIST_HEAD_INITIALIZER(free_list);
+     timer_list_lock(dispatch_method);
+     bool processed = false;
+     esp_timer_handle_t it;
+@@ -406,7 +407,7 @@ static bool timer_process_alarm(esp_timer_dispatch_t dispatch_method)
+             // It is handled only by ESP_TIMER_TASK (see esp_timer_delete()).
+             // All the ESP_TIMER_ISR timers which should be deleted are moved by esp_timer_delete() to the ESP_TIMER_TASK list.
+             // We want to free memory of the timer in a task context instead of an isr context.
+-            free(it);
++            LIST_INSERT_HEAD(&free_list, it, list_entry);
+             it = NULL;
+         } else {
+             if (it->period > 0) {
+@@ -450,5 +450,12 @@ static bool timer_process_alarm(esp_timer_dispatch_t dispatch_method)
+         }
+     }
+     timer_list_unlock(dispatch_method);
++
++    while (!LIST_EMPTY(&free_list)) {
++        it = LIST_FIRST(&free_list);
++        LIST_REMOVE(it, list_entry);
++        free(it);
++    }
++
+     return processed;
+ }

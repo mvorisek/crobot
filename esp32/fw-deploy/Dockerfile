@@ -22,6 +22,9 @@ RUN git diff -a --exit-code HEAD .
 # CUSTOM BUILD START #
 ######################
 
+COPY esp_timer_free_outside_critical.patch /opt/esp/idf/
+RUN cd /opt/esp/idf && git apply esp_timer_free_outside_critical.patch
+
 # disable Bluetooth to save DRAM
 # -170_796 B flash
 # -29_244 B IRAM
